@@ -5,6 +5,7 @@ namespace App\Models;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Foundation\Auth\User as Authenticatable;
 use Illuminate\Notifications\Notifiable;
+use Illuminate\Database\Eloquent\Relations\HasOne;
 
 class User extends Authenticatable
 {
@@ -60,12 +61,18 @@ class User extends Authenticatable
     protected function casts(): array
     {
         return [
+            'password' => 'hashed',
             'force_password_change' => 'boolean',
             'created_on' => 'datetime',
             'modified_on' => 'datetime',
             'reset_key_sent_on' => 'datetime',
             'password_reset_on' => 'datetime',
         ];
+    }
+
+    public function informationUser(): HasOne
+    {
+        return $this->hasOne(InformationUser::class, 'user_id', 'id');
     }
 }
 

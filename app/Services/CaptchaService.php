@@ -6,15 +6,49 @@ use RuntimeException;
 
 class CaptchaService
 {
-    private const SESSION_HASH = 'login_captcha_hash';
-    private const SESSION_EXPIRY = 'login_captcha_expiry';
-
     private const CHARACTERS = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
 
-    /**
-     * Generate CAPTCHA image and store its hash in session.
-     */
+    private const LOGIN_HASH = 'login_captcha_hash';
+    private const LOGIN_EXPIRY = 'login_captcha_expiry';
+
+    private const REGISTRATION_HASH = 'registration_captcha_hash';
+    private const REGISTRATION_EXPIRY = 'registration_captcha_expiry';
+
     public function generate(): string
+    {
+        return $this->generateFor(
+            self::LOGIN_HASH,
+            self::LOGIN_EXPIRY
+        );
+    }
+
+    public function verify(string $answer): bool
+    {
+        return $this->verifyFor(
+            $answer,
+            self::LOGIN_HASH,
+            self::LOGIN_EXPIRY
+        );
+    }
+
+    public function generateRegistration(): string
+    {
+        return $this->generateFor(
+            self::REGISTRATION_HASH,
+            self::REGISTRATION_EXPIRY
+        );
+    }
+
+    public function verifyRegistration(string $answer): bool
+    {
+        return $this->verifyFor(
+            $answer,
+            self::REGISTRATION_HASH,
+            self::REGISTRATION_EXPIRY
+        );
+    }
+
+    private function generateFor(string $hashKey, string $expiryKey): string
     {
         if (! function_exists('imagecreatetruecolor')) {
             throw new RuntimeException('PHP GD extension is not available.');
@@ -30,8 +64,8 @@ class CaptchaService
         }
 
         session([
-            self::SESSION_HASH => hash('sha256', $code),
-            self::SESSION_EXPIRY => time() + 300,
+            $hashKey => hash('sha256', $code),
+            $expiryKey => time() + 300,
         ]);
 
         $width = 180;
@@ -49,7 +83,6 @@ class CaptchaService
 
         imagefill($image, 0, 0, $background);
 
-        // Background noise lines.
         for ($i = 0; $i < 7; $i++) {
             imageline(
                 $image,
@@ -61,7 +94,6 @@ class CaptchaService
             );
         }
 
-        // CAPTCHA characters.
         for ($i = 0; $i < 6; $i++) {
             imagestring(
                 $image,
@@ -86,13 +118,13 @@ class CaptchaService
         return $imageData;
     }
 
-    /**
-     * Verify CAPTCHA and invalidate it after one attempt.
-     */
-    public function verify(string $answer): bool
-    {
-        $storedHash = session()->pull(self::SESSION_HASH);
-        $expiry = session()->pull(self::SESSION_EXPIRY);
+    private function verifyFor(
+        string $answer,
+        string $hashKey,
+        string $expiryKey
+    ): bool {
+        $storedHash = session()->pull($hashKey);
+        $expiry = session()->pull($expiryKey);
 
         if (
             ! is_string($storedHash) ||
