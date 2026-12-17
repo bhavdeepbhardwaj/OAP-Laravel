@@ -68,7 +68,8 @@ class PasswordChangeService
             $user->forceFill([
                 'password' => $newHash,
                 'password_status' => 'Changed',
-                'force_password_change' => true,
+                // 'force_password_change' => true,
+                'force_password_change' => false,
             ])->save();
 
             UsersPasswordHistory::create([

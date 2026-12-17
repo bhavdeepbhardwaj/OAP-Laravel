@@ -173,8 +173,18 @@ class AuthController extends Controller
         $request->session()->put('auth_login_log_id', $loginLog->id);
 
         // Step 8: Force password change when required.
+        // if (
+        //     ! $user->force_password_change ||
+        //     $user->password_status === 'Unchanged'
+        // ) {
+        //     return redirect()
+        //         ->route('password.change')
+        //         ->with('status', 'Please change your password to continue.');
+        // }
+
+        // Step 8: Force password change when required.
         if (
-            ! $user->force_password_change ||
+            $user->force_password_change ||
             $user->password_status === 'Unchanged'
         ) {
             return redirect()
@@ -210,10 +220,42 @@ class AuthController extends Controller
         ]);
     }
 
+    // public function logout(Request $request)
+    // {
+    //     Auth::guard('web')->logout();
+
+    //     $request->session()->invalidate();
+    //     $request->session()->regenerateToken();
+
+    //     return redirect()
+    //         ->route('login')
+    //         ->with('success', 'You have been logged out successfully.');
+    // }
+
+
     public function logout(Request $request)
     {
+        // Get authenticated user ID before logout.
+        $userId = Auth::guard('web')->id();
+
+        // Get current login log ID from session.
+        $loginLogId = $request->session()->get('auth_login_log_id');
+
+        // Update login audit log.
+        if ($loginLogId && $userId) {
+            LoginLog::where('id', $loginLogId)
+                ->where('user_id', $userId)
+                ->where('status', 'Successful')
+                ->update([
+                    'status' => 'Logged Out',
+                    'logout_at' => now(),
+                ]);
+        }
+
+        // Logout authenticated user.
         Auth::guard('web')->logout();
 
+        // Invalidate session and regenerate CSRF token.
         $request->session()->invalidate();
         $request->session()->regenerateToken();
 

@@ -24,6 +24,7 @@ use App\Models\UsersPasswordHistory;
 use App\Services\PasswordHashService;
 use Illuminate\Http\Request;
 use Illuminate\Validation\ValidationException;
+use App\Services\AroService;
 
 class RegistrationController extends Controller
 {
@@ -64,7 +65,8 @@ class RegistrationController extends Controller
      */
     public function store(
         RegistrationRequest $request,
-        CaptchaService $captcha
+        CaptchaService $captcha,
+        AroService $aroService
     ) {
         // Verify CAPTCHA (one-time verification).
         if (! $captcha->verifyRegistration($request->input('captcha'))) {
@@ -100,7 +102,8 @@ class RegistrationController extends Controller
             $data,
             $memberGroupId,
             $tokenHash,
-            $tokenExpiry
+            $tokenExpiry,
+            $aroService
         ) {
             $user = User::create([
                 'username' => $data['username'],
@@ -127,6 +130,9 @@ class RegistrationController extends Controller
             // CakePHP registration default profile picture.
             $user->profilepic = 'default.png';
             $user->save();
+
+            // Create CakePHP-compatible ACL ARO for the new user.
+            $aroService->createUserAro($user);
 
             InformationUser::create([
                 'user_id' => $user->id,

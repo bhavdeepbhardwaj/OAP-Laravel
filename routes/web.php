@@ -5,6 +5,7 @@ use App\Http\Controllers\AuthController;
 use App\Http\Controllers\PasswordController;
 use App\Http\Controllers\DashboardController;
 use App\Http\Controllers\RegistrationController;
+use App\Http\Controllers\PasswordResetController;
 
 Route::get('/', function () {
     return view('welcome');
@@ -13,6 +14,23 @@ Route::get('/', function () {
 Route::get('/login', [AuthController::class, 'showLogin'])->name('login');
 Route::post('/login', [AuthController::class, 'authenticate'])->middleware('throttle:10,1')->name('login.authenticate');
 Route::get('/captcha', [AuthController::class, 'captcha'])->name('captcha');
+
+// Forgot Password & Password Reset Routes
+Route::get('/forgot-password', [PasswordResetController::class, 'showForgotPassword'])
+    ->middleware('throttle:5,1')
+    ->name('password.request');
+
+Route::post('/forgot-password', [PasswordResetController::class, 'sendResetLink'])
+    ->middleware('throttle:3,1')
+    ->name('password.email');
+
+Route::get('/reset-password/{token}', [PasswordResetController::class, 'showResetPassword'])
+    ->middleware('throttle:10,1')
+    ->name('password.reset');
+
+Route::post('/reset-password', [PasswordResetController::class, 'resetPassword'])
+    ->middleware('throttle:5,1')
+    ->name('password.reset.store');
 
 // Authenticated password management
 Route::middleware('auth')->group(function () {
@@ -87,3 +105,26 @@ Route::get('/registration/setup/{token}', [RegistrationController::class, 'showP
 Route::post('/registration/setup/{token}', [RegistrationController::class, 'storePassword'])
     ->middleware('throttle:5,1')
     ->name('registration.password.store');
+
+
+// Route::get('/rsa-diagnostic', function () {
+//     $key = openssl_pkey_new([
+//         'private_key_type' => OPENSSL_KEYTYPE_RSA,
+//         'private_key_bits' => 2048,
+//     ]);
+
+//     $errors = [];
+
+//     while ($error = openssl_error_string()) {
+//         $errors[] = $error;
+//     }
+
+//     return response()->json([
+//         'php_version' => PHP_VERSION,
+//         'sapi' => PHP_SAPI,
+//         'openssl' => extension_loaded('openssl'),
+//         'key_generated' => $key !== false,
+//         'openssl_errors' => $errors,
+//         'openssl_conf' => getenv('OPENSSL_CONF'),
+//     ]);
+// });

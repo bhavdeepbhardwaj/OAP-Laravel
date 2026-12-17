@@ -6,6 +6,8 @@ use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Foundation\Auth\User as Authenticatable;
 use Illuminate\Notifications\Notifiable;
 use Illuminate\Database\Eloquent\Relations\HasOne;
+use App\Mail\PasswordResetMail;
+use Illuminate\Support\Facades\Mail;
 
 class User extends Authenticatable
 {
@@ -70,9 +72,27 @@ class User extends Authenticatable
         ];
     }
 
+    /**
+     * Send the custom OAPFMP password reset notification.
+     */
+    public function sendPasswordResetNotification($token): void
+    {
+        $resetUrl = route('password.reset', [
+            'token' => $token,
+            'email' => $this->getEmailForPasswordReset(),
+        ]);
+
+        $name = trim(
+            $this->f_name . ' ' . $this->l_name
+        );
+
+        Mail::to($this->getEmailForPasswordReset())->send(
+            new PasswordResetMail($name, $resetUrl)
+        );
+    }
+
     public function informationUser(): HasOne
     {
         return $this->hasOne(InformationUser::class, 'user_id', 'id');
     }
 }
-
