@@ -7,6 +7,7 @@ use App\Services\PasswordChangeService;
 use App\Services\RsaEncryptionService;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Str;
 use Illuminate\Validation\ValidationException;
 use RuntimeException;
 
@@ -19,13 +20,46 @@ class PasswordController extends Controller
     {
         $keys = $rsa->generateKeyPair();
 
-        // Store private key in the authenticated session.
-        session([
-            'password_change_private_key' => $keys['private_key'],
-        ]);
+        $keyId = (string) Str::uuid();
+
+        $passwordChangeKeys = session()->get(
+            'password_change_private_keys',
+            []
+        );
+
+        // Remove expired entries.
+        $passwordChangeKeys = array_filter(
+            $passwordChangeKeys,
+            function ($item) {
+                return is_array($item)
+                    && isset($item['expires_at'])
+                    && $item['expires_at'] >= time();
+            }
+        );
+
+        // Keep maximum 4 active keys.
+        if (count($passwordChangeKeys) >= 4) {
+            $passwordChangeKeys = array_slice(
+                $passwordChangeKeys,
+                -3,
+                null,
+                true
+            );
+        }
+
+        $passwordChangeKeys[$keyId] = [
+            'private_key' => $keys['private_key'],
+            'expires_at' => time() + 300,
+        ];
+
+        session()->put(
+            'password_change_private_keys',
+            $passwordChangeKeys
+        );
 
         return view('auth.change-password', [
             'publicKey' => $keys['public_key'],
+            'keyId' => $keyId,
         ]);
     }
 
@@ -38,19 +72,39 @@ class PasswordController extends Controller
         PasswordChangeService $passwordChangeService
     ): RedirectResponse {
 
-        // Consume the private key only once.
-        $privateKey = $request->session()->pull(
-            'password_change_private_key'
+        $keyId = $request->input('key_id');
+
+        $passwordChangeKeys = $request->session()->get(
+            'password_change_private_keys',
+            []
         );
 
-        if (! is_string($privateKey) || $privateKey === '') {
+        $keyData = $passwordChangeKeys[$keyId] ?? null;
+
+        // Consume only this tab's key.
+        unset($passwordChangeKeys[$keyId]);
+
+        $request->session()->put(
+            'password_change_private_keys',
+            $passwordChangeKeys
+        );
+
+        if (
+            ! is_array($keyData)
+            || ! isset($keyData['private_key'], $keyData['expires_at'])
+            || ! is_string($keyData['private_key'])
+            || ! is_numeric($keyData['expires_at'])
+            || time() >= (int) $keyData['expires_at']
+        ) {
             throw ValidationException::withMessages([
-                'current_password' => 'Password change session expired. Please try again.',
+                'current_password' =>
+                    'Password change session expired. Please refresh and try again.',
             ]);
         }
 
+        $privateKey = $keyData['private_key'];
+
         try {
-            // Decrypt all three password fields.
             $currentPassword = $rsa->decrypt(
                 $request->input('current_password'),
                 $privateKey
@@ -65,14 +119,13 @@ class PasswordController extends Controller
                 $request->input('new_password_confirmation'),
                 $privateKey
             );
-
         } catch (RuntimeException $exception) {
             throw ValidationException::withMessages([
-                'current_password' => 'Unable to decrypt password. Please refresh and try again.',
+                'current_password' =>
+                    'Unable to decrypt password. Please refresh and try again.',
             ]);
         }
 
-        // Pass decrypted plaintext passwords to the service.
         $passwordChangeService->changePassword(
             $request->user(),
             [
@@ -90,6 +143,9 @@ class PasswordController extends Controller
 
         return redirect()
             ->route('login')
-            ->with('status', 'Password changed successfully. Please login again.');
+            ->with(
+                'status',
+                'Password changed successfully. Please login again.'
+            );
     }
 }

@@ -69,6 +69,7 @@
         @csrf
 
         <input type="hidden" id="public-key" value="{{ $publicKey }}">
+        <input type="hidden" name="key_id" value="{{ $keyId }}">
 
         <div>
             <label for="username">Username</label>
@@ -85,7 +86,7 @@
         <div>
             <label for="captcha">Enter CAPTCHA</label>
             <div>
-                <img id="captcha-image" src="{{ route('captcha') }}"
+                <img id="captcha-image" src="{{ route('captcha', ['key_id' => $keyId]) }}"
                     alt="CAPTCHA" width="180" height="55">
                 <button type="button" id="refresh-captcha">
                     Refresh CAPTCHA
@@ -99,15 +100,15 @@
     </form>
 
     <div style="margin-top: 15px;">
-    <a href="{{ route('password.request') }}">
-        Forgot Password?
-    </a>
-</div>
+        <a href="{{ route('password.request') }}">
+            Forgot Password?
+        </a>
+    </div>
 
     <script>
         document.getElementById('refresh-captcha').addEventListener('click', function() {
             document.getElementById('captcha-image').src =
-                "{{ route('captcha') }}?t=" + Date.now();
+                    "{{ route('captcha', ['key_id' => $keyId]) }}&t=" + Date.now();
             document.getElementById('captcha').value = '';
         });
     </script>

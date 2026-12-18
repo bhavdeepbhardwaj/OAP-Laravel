@@ -17,6 +17,8 @@ use App\Services\PasswordHashService;
 use App\Services\RsaEncryptionService;
 use Illuminate\Support\Facades\Auth;
 use App\Mail\PasswordResetMail;
+use Illuminate\Support\Str;
+
 
 class RegistrationTransactionTest extends TestCase
 {
@@ -886,17 +888,36 @@ class RegistrationTransactionTest extends TestCase
         $this->mock(CaptchaService::class, function ($mock) {
             $mock->shouldReceive('verify')
                 ->once()
-                ->with('ABC234')
+                ->with(
+                    'ABC234',
+                    \Mockery::type('string')
+                )
                 ->andReturn(true);
         });
 
         // Submit actual login request.
+        // $response = $this->withSession([
+        //     'login_private_key' => $keys['private_key'],
+        // ])->post(route('login.authenticate'), [
+        //     'username' => 'loginuser',
+        //     'password' => $encryptedPassword,
+        //     'captcha' => 'ABC234',
+        // ]);
+
+        $keyId = (string) \Illuminate\Support\Str::uuid();
+
         $response = $this->withSession([
-            'login_private_key' => $keys['private_key'],
+            'login_private_keys' => [
+                $keyId => [
+                    'private_key' => $keys['private_key'],
+                    'expires_at' => time() + 300,
+                ],
+            ],
         ])->post(route('login.authenticate'), [
             'username' => 'loginuser',
             'password' => $encryptedPassword,
             'captcha' => 'ABC234',
+            'key_id' => $keyId,
         ]);
 
         $response->assertRedirect(route('dashboard'));
@@ -971,17 +992,33 @@ class RegistrationTransactionTest extends TestCase
         $this->mock(CaptchaService::class, function ($mock) {
             $mock->shouldReceive('verify')
                 ->once()
-                ->with('ABC234')
+                ->with('ABC234', \Mockery::type('string'))
                 ->andReturn(true);
         });
 
         // Submit login request.
+        // $response = $this->withSession([
+        //     'login_private_key' => $keys['private_key'],
+        // ])->post(route('login.authenticate'), [
+        //     'username' => 'wrongpassuser',
+        //     'password' => $encryptedPassword,
+        //     'captcha' => 'ABC234',
+        // ]);
+
+        $keyId = (string) \Illuminate\Support\Str::uuid();
+
         $response = $this->withSession([
-            'login_private_key' => $keys['private_key'],
+            'login_private_keys' => [
+                $keyId => [
+                    'private_key' => $keys['private_key'],
+                    'expires_at' => time() + 300,
+                ],
+            ],
         ])->post(route('login.authenticate'), [
             'username' => 'wrongpassuser',
             'password' => $encryptedPassword,
             'captcha' => 'ABC234',
+            'key_id' => $keyId,
         ]);
 
         // Login must be rejected.
@@ -1025,20 +1062,41 @@ class RegistrationTransactionTest extends TestCase
         $this->mock(CaptchaService::class, function ($mock) {
             $mock->shouldReceive('verify')
                 ->once()
-                ->with('WRONG1')
+                ->with('WRONG1', \Mockery::type('string'))
                 ->andReturn(false);
         });
 
+        // $response = $this->withSession([
+        //     'login_private_key' => 'TEST_PRIVATE_KEY',
+        // ])->post(route('login.authenticate'), [
+        //     'username' => 'captchafailuser',
+        //     'password' => 'VALIDBASE64',
+        //     'captcha' => 'WRONG1',
+        // ]);
+
+        $keyId = (string) \Illuminate\Support\Str::uuid();
+
         $response = $this->withSession([
-            'login_private_key' => 'TEST_PRIVATE_KEY',
+            'login_private_keys' => [
+                $keyId => [
+                    'private_key' => 'TEST_PRIVATE_KEY',
+                    'expires_at' => time() + 300,
+                ],
+            ],
         ])->post(route('login.authenticate'), [
             'username' => 'captchafailuser',
             'password' => 'VALIDBASE64',
             'captcha' => 'WRONG1',
+            'key_id' => $keyId,
         ]);
 
         $response->assertRedirect();
         $response->assertSessionHasErrors('captcha');
+
+        // RSA private key must be removed after CAPTCHA failure.
+        // $response->assertSessionMissing('login_private_key');
+
+        $response->assertSessionHas('login_private_keys', []);
 
         $this->assertGuest();
 
@@ -1057,7 +1115,6 @@ class RegistrationTransactionTest extends TestCase
             'status' => 'Active',
         ]);
     }
-
 
     public function test_login_is_rate_limited_after_five_failed_attempts(): void
     {
@@ -1084,18 +1141,34 @@ class RegistrationTransactionTest extends TestCase
         $this->mock(CaptchaService::class, function ($mock) {
             $mock->shouldReceive('verify')
                 ->times(5)
-                ->with('ABC234')
+                ->with('ABC234', \Mockery::type('string'))
                 ->andReturn(true);
         });
 
         // Five failed attempts.
         for ($i = 1; $i <= 5; $i++) {
+            // $response = $this->withSession([
+            //     'login_private_key' => $keys['private_key'],
+            // ])->post(route('login.authenticate'), [
+            //     'username' => $username,
+            //     'password' => $encryptedPassword,
+            //     'captcha' => 'ABC234',
+            // ]);
+
+            $keyId = (string) \Illuminate\Support\Str::uuid();
+
             $response = $this->withSession([
-                'login_private_key' => $keys['private_key'],
+                'login_private_keys' => [
+                    $keyId => [
+                        'private_key' => $keys['private_key'],
+                        'expires_at' => time() + 300,
+                    ],
+                ],
             ])->post(route('login.authenticate'), [
                 'username' => $username,
                 'password' => $encryptedPassword,
                 'captcha' => 'ABC234',
+                'key_id' => $keyId,
             ]);
 
             $response->assertRedirect();
@@ -1103,12 +1176,24 @@ class RegistrationTransactionTest extends TestCase
         }
 
         // Sixth attempt must be blocked before CAPTCHA verification.
+        // $response = $this->withSession([
+        //     'login_private_key' => $keys['private_key'],
+        // ])->post(route('login.authenticate'), [
+        //     'username' => $username,
+        //     'password' => $encryptedPassword,
+        //     'captcha' => 'ABC234',
+        // ]);
+
+        // Sixth attempt must be blocked before CAPTCHA verification.
+        $keyId = (string) \Illuminate\Support\Str::uuid();
+
         $response = $this->withSession([
-            'login_private_key' => $keys['private_key'],
+            // No RSA private key: rate limiter should block first.
         ])->post(route('login.authenticate'), [
             'username' => $username,
             'password' => $encryptedPassword,
             'captcha' => 'ABC234',
+            'key_id' => $keyId,
         ]);
 
         $response->assertRedirect();
@@ -1124,7 +1209,6 @@ class RegistrationTransactionTest extends TestCase
 
         $this->assertGuest();
     }
-
 
     public function test_authenticated_user_can_logout_and_session_is_invalidated(): void
     {
@@ -1206,7 +1290,6 @@ class RegistrationTransactionTest extends TestCase
         $currentPassword = 'Oap@Secure2026';
         $newPassword = 'New@Secure2026';
 
-        // Create authenticated user.
         $userId = DB::table('users')->insertGetId([
             'username' => 'changepassuser',
             'email' => 'changepass@example.com',
@@ -1226,11 +1309,11 @@ class RegistrationTransactionTest extends TestCase
 
         $user = User::findOrFail($userId);
 
-        // Generate RSA key pair.
         $rsa = app(RsaEncryptionService::class);
         $keys = $rsa->generateKeyPair();
 
-        // Encrypt all three password fields.
+        $keyId = (string) Str::uuid();
+
         $encrypt = function (string $password) use ($keys): string {
             $encrypted = '';
 
@@ -1248,15 +1331,20 @@ class RegistrationTransactionTest extends TestCase
 
         $response = $this->actingAs($user)
             ->withSession([
-                'password_change_private_key' => $keys['private_key'],
+                'password_change_private_keys' => [
+                    $keyId => [
+                        'private_key' => $keys['private_key'],
+                        'expires_at' => time() + 300,
+                    ],
+                ],
             ])
             ->post(route('password.update'), [
+                'key_id' => $keyId,
                 'current_password' => $encrypt($currentPassword),
                 'new_password' => $encrypt($newPassword),
                 'new_password_confirmation' => $encrypt($newPassword),
             ]);
 
-        // Verify redirect and logout.
         $response->assertRedirect(route('login'));
 
         $response->assertSessionHas(
@@ -1266,7 +1354,6 @@ class RegistrationTransactionTest extends TestCase
 
         $this->assertGuest();
 
-        // Verify updated password.
         $updatedUser = User::findOrFail($userId);
 
         $this->assertTrue(
@@ -1277,10 +1364,8 @@ class RegistrationTransactionTest extends TestCase
         );
 
         $this->assertSame('Changed', $updatedUser->password_status);
-        // $this->assertTrue((bool) $updatedUser->force_password_change);
         $this->assertFalse((bool) $updatedUser->force_password_change);
 
-        // Verify password history.
         $this->assertDatabaseHas('users_password_histories', [
             'user_id' => $userId,
         ]);
@@ -1317,6 +1402,8 @@ class RegistrationTransactionTest extends TestCase
         $rsa = app(RsaEncryptionService::class);
         $keys = $rsa->generateKeyPair();
 
+        $keyId = (string) Str::uuid();
+
         $encrypt = function (string $password) use ($keys): string {
             $encrypted = '';
 
@@ -1334,9 +1421,15 @@ class RegistrationTransactionTest extends TestCase
 
         $response = $this->actingAs($user)
             ->withSession([
-                'password_change_private_key' => $keys['private_key'],
+                'password_change_private_keys' => [
+                    $keyId => [
+                        'private_key' => $keys['private_key'],
+                        'expires_at' => time() + 300,
+                    ],
+                ],
             ])
             ->post(route('password.update'), [
+                'key_id' => $keyId,
                 'current_password' => $encrypt($wrongPassword),
                 'new_password' => $encrypt($newPassword),
                 'new_password_confirmation' => $encrypt($newPassword),
@@ -1345,10 +1438,8 @@ class RegistrationTransactionTest extends TestCase
         $response->assertRedirect();
         $response->assertSessionHasErrors('current_password');
 
-        // User must remain authenticated.
         $this->assertAuthenticatedAs($user);
 
-        // Original password must remain unchanged.
         $updatedUser = User::findOrFail($userId);
 
         $this->assertTrue(
@@ -1358,7 +1449,6 @@ class RegistrationTransactionTest extends TestCase
             )
         );
 
-        // No password history should be created.
         $this->assertDatabaseCount('users_password_histories', 0);
     }
 
@@ -1387,7 +1477,6 @@ class RegistrationTransactionTest extends TestCase
 
         $user = User::findOrFail($userId);
 
-        // Save previous password in history.
         DB::table('users_password_histories')->insert([
             'user_id' => $userId,
             'password' => app(PasswordHashService::class)->hash($previousPassword),
@@ -1396,6 +1485,8 @@ class RegistrationTransactionTest extends TestCase
 
         $rsa = app(RsaEncryptionService::class);
         $keys = $rsa->generateKeyPair();
+
+        $keyId = (string) Str::uuid();
 
         $encrypt = function (string $password) use ($keys): string {
             $encrypted = '';
@@ -1414,9 +1505,15 @@ class RegistrationTransactionTest extends TestCase
 
         $response = $this->actingAs($user)
             ->withSession([
-                'password_change_private_key' => $keys['private_key'],
+                'password_change_private_keys' => [
+                    $keyId => [
+                        'private_key' => $keys['private_key'],
+                        'expires_at' => time() + 300,
+                    ],
+                ],
             ])
             ->post(route('password.update'), [
+                'key_id' => $keyId,
                 'current_password' => $encrypt($currentPassword),
                 'new_password' => $encrypt($previousPassword),
                 'new_password_confirmation' => $encrypt($previousPassword),
@@ -1425,10 +1522,8 @@ class RegistrationTransactionTest extends TestCase
         $response->assertRedirect();
         $response->assertSessionHasErrors('new_password');
 
-        // User must remain authenticated.
         $this->assertAuthenticatedAs($user);
 
-        // Current password must remain unchanged.
         $updatedUser = User::findOrFail($userId);
 
         $this->assertTrue(
@@ -1438,7 +1533,6 @@ class RegistrationTransactionTest extends TestCase
             )
         );
 
-        // No additional history record should be created.
         $this->assertDatabaseCount('users_password_histories', 1);
     }
 
@@ -1466,9 +1560,19 @@ class RegistrationTransactionTest extends TestCase
 
         $user = User::findOrFail($userId);
 
-        // Submit valid-looking encrypted fields without RSA private key in session.
+        $keyId = (string) Str::uuid();
+
         $response = $this->actingAs($user)
+            ->withSession([
+                'password_change_private_keys' => [
+                    $keyId => [
+                        'private_key' => 'expired-private-key',
+                        'expires_at' => time() - 10,
+                    ],
+                ],
+            ])
             ->post(route('password.update'), [
+                'key_id' => $keyId,
                 'current_password' => base64_encode('encrypted-current'),
                 'new_password' => base64_encode('encrypted-new'),
                 'new_password_confirmation' => base64_encode('encrypted-confirmation'),
@@ -1479,7 +1583,6 @@ class RegistrationTransactionTest extends TestCase
 
         $this->assertAuthenticatedAs($user);
 
-        // Password must remain unchanged.
         $updatedUser = User::findOrFail($userId);
 
         $this->assertTrue(
@@ -1492,6 +1595,117 @@ class RegistrationTransactionTest extends TestCase
         $this->assertDatabaseCount('users_password_histories', 0);
     }
 
+    public function test_password_change_rejects_reused_rsa_key(): void
+    {
+        $user = User::findOrFail(
+            DB::table('users')->insertGetId([
+                'username' => 'reusedrsakey',
+                'email' => 'reusedrsakey@example.com',
+                'password' => app(PasswordHashService::class)->hash('Current@2026'),
+                'f_name' => 'Reused',
+                'l_name' => 'Key',
+                'profilepic' => 'default.png',
+                'mobile_number' => '9876543210',
+                'organization_id' => 1,
+                'group_id' => 6,
+                'status' => 'Active',
+                'password_status' => 'Changed',
+                'force_password_change' => false,
+                'created_on' => now(),
+                'modified_on' => now(),
+            ])
+        );
+
+        $keyId = (string) Str::uuid();
+
+        $sessionKeys = [
+            $keyId => [
+                'private_key' => 'already-consumed-key',
+                'expires_at' => time() + 300,
+            ],
+        ];
+
+        $this->actingAs($user)->withSession([
+            'password_change_private_keys' => $sessionKeys,
+        ]);
+
+        // First request consumes the key. The key is deliberately invalid PEM,
+        // but it is present, so decryption fails and consumes it.
+        $payload = [
+            'key_id' => $keyId,
+            'current_password' => base64_encode('encrypted-current'),
+            'new_password' => base64_encode('encrypted-new'),
+            'new_password_confirmation' => base64_encode('encrypted-confirmation'),
+        ];
+
+        $firstResponse = $this->post(route('password.update'), $payload);
+
+        $firstResponse->assertSessionHasErrors('current_password');
+
+        // Same key must now be rejected as missing/reused.
+        $secondResponse = $this->post(route('password.update'), $payload);
+
+        $secondResponse->assertSessionHasErrors('current_password');
+
+        $this->assertAuthenticatedAs($user);
+    }
+
+    public function test_password_change_consumes_only_the_submitted_tab_key(): void
+    {
+        $keyA = (string) Str::uuid();
+        $keyB = (string) Str::uuid();
+
+        $sessionKeys = [
+            $keyA => [
+                'private_key' => 'invalid-private-key-A',
+                'expires_at' => time() + 300,
+            ],
+            $keyB => [
+                'private_key' => 'invalid-private-key-B',
+                'expires_at' => time() + 300,
+            ],
+        ];
+
+        $user = User::findOrFail(
+            DB::table('users')->insertGetId([
+                'username' => 'multitabuser',
+                'email' => 'multitabuser@example.com',
+                'password' => app(PasswordHashService::class)->hash('Current@2026'),
+                'f_name' => 'Multi',
+                'l_name' => 'Tab',
+                'profilepic' => 'default.png',
+                'mobile_number' => '9876543210',
+                'organization_id' => 1,
+                'group_id' => 6,
+                'status' => 'Active',
+                'password_status' => 'Changed',
+                'force_password_change' => false,
+                'created_on' => now(),
+                'modified_on' => now(),
+            ])
+        );
+
+        $this->actingAs($user)->withSession([
+            'password_change_private_keys' => $sessionKeys,
+        ]);
+
+        $response = $this->post(route('password.update'), [
+            'key_id' => $keyA,
+            'current_password' => base64_encode('encrypted-current'),
+            'new_password' => base64_encode('encrypted-new'),
+            'new_password_confirmation' => base64_encode('encrypted-confirmation'),
+        ]);
+
+        $response->assertSessionHasErrors('current_password');
+
+        $response->assertSessionHas(
+            'password_change_private_keys',
+            function ($keys) use ($keyA, $keyB) {
+                return ! isset($keys[$keyA])
+                    && isset($keys[$keyB]);
+            }
+        );
+    }
 
     public function test_inactive_user_cannot_login_even_with_correct_password(): void
     {
@@ -1536,17 +1750,33 @@ class RegistrationTransactionTest extends TestCase
         $this->mock(CaptchaService::class, function ($mock) {
             $mock->shouldReceive('verify')
                 ->once()
-                ->with('ABC234')
+                ->with('ABC234', \Mockery::type('string'))
                 ->andReturn(true);
         });
 
         // Attempt login.
+        // $response = $this->withSession([
+        //     'login_private_key' => $keys['private_key'],
+        // ])->post(route('login.authenticate'), [
+        //     'username' => 'inactiveuser',
+        //     'password' => $encryptedPassword,
+        //     'captcha' => 'ABC234',
+        // ]);
+
+        $keyId = (string) \Illuminate\Support\Str::uuid();
+
         $response = $this->withSession([
-            'login_private_key' => $keys['private_key'],
+            'login_private_keys' => [
+                $keyId => [
+                    'private_key' => $keys['private_key'],
+                    'expires_at' => time() + 300,
+                ],
+            ],
         ])->post(route('login.authenticate'), [
             'username' => 'inactiveuser',
             'password' => $encryptedPassword,
             'captcha' => 'ABC234',
+            'key_id' => $keyId,
         ]);
 
         // Login must be rejected.
@@ -1620,17 +1850,33 @@ class RegistrationTransactionTest extends TestCase
         $this->mock(CaptchaService::class, function ($mock) {
             $mock->shouldReceive('verify')
                 ->once()
-                ->with('ABC234')
+                ->with('ABC234', \Mockery::type('string'))
                 ->andReturn(true);
         });
 
         // Login using legacy password.
+        // $response = $this->withSession([
+        //     'login_private_key' => $keys['private_key'],
+        // ])->post(route('login.authenticate'), [
+        //     'username' => 'legacyuser',
+        //     'password' => $encryptedPassword,
+        //     'captcha' => 'ABC234',
+        // ]);
+
+        $keyId = (string) \Illuminate\Support\Str::uuid();
+
         $response = $this->withSession([
-            'login_private_key' => $keys['private_key'],
+            'login_private_keys' => [
+                $keyId => [
+                    'private_key' => $keys['private_key'],
+                    'expires_at' => time() + 300,
+                ],
+            ],
         ])->post(route('login.authenticate'), [
             'username' => 'legacyuser',
             'password' => $encryptedPassword,
             'captcha' => 'ABC234',
+            'key_id' => $keyId,
         ]);
 
         $response->assertRedirect(route('dashboard'));
@@ -1671,7 +1917,7 @@ class RegistrationTransactionTest extends TestCase
         $this->mock(CaptchaService::class, function ($mock) {
             $mock->shouldReceive('verify')
                 ->once()
-                ->with('ABC234')
+                ->with('ABC234', \Mockery::type('string'))
                 ->andReturn(true);
         });
 
@@ -1679,12 +1925,28 @@ class RegistrationTransactionTest extends TestCase
         $rsa = app(RsaEncryptionService::class);
         $keys = $rsa->generateKeyPair();
 
+        // $response = $this->withSession([
+        //     'login_private_key' => $keys['private_key'],
+        // ])->post(route('login.authenticate'), [
+        //     'username' => 'malformeduser',
+        //     'password' => base64_encode('invalid-ciphertext'),
+        //     'captcha' => 'ABC234',
+        // ]);
+
+        $keyId = (string) \Illuminate\Support\Str::uuid();
+
         $response = $this->withSession([
-            'login_private_key' => $keys['private_key'],
+            'login_private_keys' => [
+                $keyId => [
+                    'private_key' => $keys['private_key'],
+                    'expires_at' => time() + 300,
+                ],
+            ],
         ])->post(route('login.authenticate'), [
             'username' => 'malformeduser',
             'password' => base64_encode('invalid-ciphertext'),
             'captcha' => 'ABC234',
+            'key_id' => $keyId,
         ]);
 
         $response->assertRedirect();
@@ -1708,15 +1970,24 @@ class RegistrationTransactionTest extends TestCase
         $this->mock(CaptchaService::class, function ($mock) {
             $mock->shouldReceive('verify')
                 ->once()
-                ->with('ABC234')
+                ->with('ABC234', \Mockery::type('string'))
                 ->andReturn(true);
         });
 
         // Submit login without login_private_key in session.
+        // $response = $this->post(route('login.authenticate'), [
+        //     'username' => 'missingkeyuser',
+        //     'password' => base64_encode('some-encrypted-value'),
+        //     'captcha' => 'ABC234',
+        // ]);
+
+        $keyId = (string) \Illuminate\Support\Str::uuid();
+
         $response = $this->post(route('login.authenticate'), [
             'username' => 'missingkeyuser',
             'password' => base64_encode('some-encrypted-value'),
             'captcha' => 'ABC234',
+            'key_id' => $keyId,
         ]);
 
         $response->assertRedirect();
@@ -1729,42 +2000,87 @@ class RegistrationTransactionTest extends TestCase
     }
 
 
+    // public function test_login_captcha_is_rejected_after_expiry(): void
+    // {
+    //     $this->withSession([
+    //         'login_captcha_hash' => hash('sha256', 'ABC234'),
+    //         'login_captcha_expiry' => time() - 1,
+    //     ]);
+
+    //     $captcha = app(CaptchaService::class);
+
+    //     $this->assertFalse($captcha->verify('ABC234'));
+
+    //     // Expired CAPTCHA must be consumed.
+    //     $this->assertNull(session('login_captcha_hash'));
+    //     $this->assertNull(session('login_captcha_expiry'));
+    // }
+
     public function test_login_captcha_is_rejected_after_expiry(): void
     {
+        $keyId = (string) \Illuminate\Support\Str::uuid();
+
         $this->withSession([
-            'login_captcha_hash' => hash('sha256', 'ABC234'),
-            'login_captcha_expiry' => time() - 1,
+            'login_captchas' => [
+                $keyId => [
+                    'hash' => hash('sha256', 'ABC234'),
+                    'expires_at' => time() - 1,
+                ],
+            ],
         ]);
 
         $captcha = app(CaptchaService::class);
 
-        $this->assertFalse($captcha->verify('ABC234'));
+        $this->assertFalse($captcha->verify('ABC234', $keyId));
 
         // Expired CAPTCHA must be consumed.
-        $this->assertNull(session('login_captcha_hash'));
-        $this->assertNull(session('login_captcha_expiry'));
+        $this->assertSame([], session('login_captchas', []));
     }
+
+    // public function test_login_captcha_cannot_be_reused(): void
+    // {
+    //     $this->withSession([
+    //         'login_captcha_hash' => hash('sha256', 'ABC234'),
+    //         'login_captcha_expiry' => time() + 300,
+    //     ]);
+
+    //     $captcha = app(CaptchaService::class);
+
+    //     // First verification should succeed.
+    //     $this->assertTrue($captcha->verify('ABC234'));
+
+    //     // Second verification must fail.
+    //     $this->assertFalse($captcha->verify('ABC234'));
+
+    //     // CAPTCHA session values must be consumed.
+    //     $this->assertNull(session('login_captcha_hash'));
+    //     $this->assertNull(session('login_captcha_expiry'));
+    // }
 
     public function test_login_captcha_cannot_be_reused(): void
     {
+        $keyId = (string) \Illuminate\Support\Str::uuid();
+
         $this->withSession([
-            'login_captcha_hash' => hash('sha256', 'ABC234'),
-            'login_captcha_expiry' => time() + 300,
+            'login_captchas' => [
+                $keyId => [
+                    'hash' => hash('sha256', 'ABC234'),
+                    'expires_at' => time() + 300,
+                ],
+            ],
         ]);
 
         $captcha = app(CaptchaService::class);
 
         // First verification should succeed.
-        $this->assertTrue($captcha->verify('ABC234'));
+        $this->assertTrue($captcha->verify('ABC234', $keyId));
 
         // Second verification must fail.
-        $this->assertFalse($captcha->verify('ABC234'));
+        $this->assertFalse($captcha->verify('ABC234', $keyId));
 
         // CAPTCHA session values must be consumed.
-        $this->assertNull(session('login_captcha_hash'));
-        $this->assertNull(session('login_captcha_expiry'));
+        $this->assertSame([], session('login_captchas', []));
     }
-
 
     public function test_user_can_logout_when_login_log_session_id_is_missing(): void
     {

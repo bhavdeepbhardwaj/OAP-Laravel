@@ -58,6 +58,10 @@ class RsaEncryptionService
 
         $plainText = '';
 
+        if (strlen($cipherText) !== 256) {
+            throw new RuntimeException('Invalid encrypted password length.');
+        }
+
         $result = openssl_private_decrypt(
             $cipherText,
             $plainText,

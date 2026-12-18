@@ -23,6 +23,12 @@ class PasswordChangeRequest extends FormRequest
     public function rules(): array
     {
         return [
+            'key_id' => [
+                'required',
+                'string',
+                'uuid',
+            ],
+
             'current_password' => [
                 'required',
                 'string',
@@ -49,6 +55,8 @@ class PasswordChangeRequest extends FormRequest
     public function messages(): array
     {
         return [
+            'key_id.required' => 'Invalid password change session.',
+            'key_id.uuid' => 'Invalid password change session.',
             'current_password.required' => 'Current password is required.',
             'new_password.required' => 'New password is required.',
             'new_password_confirmation.required' => 'Please confirm your new password.',

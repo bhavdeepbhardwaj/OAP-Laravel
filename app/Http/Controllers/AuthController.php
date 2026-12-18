@@ -10,6 +10,7 @@ use App\Services\RsaEncryptionService;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
+use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\RateLimiter;
 use Illuminate\Support\Str;
 use Illuminate\Validation\ValidationException;
@@ -17,22 +18,96 @@ use RuntimeException;
 
 class AuthController extends Controller
 {
+    // public function showLogin(RsaEncryptionService $rsa)
+    // {
+    //     $keys = $rsa->generateKeyPair();
+
+    //     session([
+    //         'login_private_key' => $keys['private_key'],
+    //     ]);
+
+    //     return view('auth.login', [
+    //         'publicKey' => $keys['public_key'],
+    //     ]);
+    // }
+
     public function showLogin(RsaEncryptionService $rsa)
     {
         $keys = $rsa->generateKeyPair();
 
-        session([
-            'login_private_key' => $keys['private_key'],
-        ]);
+        $keyId = (string) Str::uuid();
+
+        $loginKeys = session()->get('login_private_keys', []);
+
+        // Remove expired keys (5-minute validity).
+        $loginKeys = array_filter($loginKeys, function ($item) {
+            return isset($item['expires_at'])
+                && $item['expires_at'] >= time();
+        });
+
+        // Keep only the latest 4 active login keys.
+        if (count($loginKeys) >= 4) {
+            $loginKeys = array_slice($loginKeys, -3, null, true);
+        }
+
+        $loginKeys[$keyId] = [
+            'private_key' => $keys['private_key'],
+            'expires_at' => time() + 300,
+        ];
+
+        session()->put('login_private_keys', $loginKeys);
 
         return view('auth.login', [
             'publicKey' => $keys['public_key'],
+            'keyId' => $keyId,
         ]);
     }
 
-    public function captcha(CaptchaService $captcha)
+    // public function captcha(CaptchaService $captcha)
+    // {
+    //     $image = $captcha->generate();
+
+    //     return response($image, 200, [
+    //         'Content-Type' => 'image/png',
+    //         'Cache-Control' => 'no-store, no-cache, must-revalidate, max-age=0',
+    //         'Pragma' => 'no-cache',
+    //     ]);
+    // }
+
+    public function captcha(Request $request, CaptchaService $captcha)
     {
-        $image = $captcha->generate();
+        $keyId = $request->query('key_id');
+
+        // Validate tab-specific login session.
+        if (! is_string($keyId) || ! Str::isUuid($keyId)) {
+            abort(404);
+        }
+
+        $loginKeys = $request->session()->get('login_private_keys', []);
+
+        // Log::debug('CAPTCHA SESSION DEBUG', [
+        //     'session_id' => $request->session()->getId(),
+        //     'requested_key_id' => $keyId,
+        //     'available_key_ids' => array_keys($loginKeys),
+        //     'key_found' => isset($loginKeys[$keyId]),
+        // ]);
+
+        $keyData = $loginKeys[$keyId] ?? null;
+
+        if (
+            ! is_array($keyData) ||
+            ! isset($keyData['private_key'], $keyData['expires_at']) ||
+            $keyData['expires_at'] < time()
+        ) {
+            abort(404);
+        }
+
+        $image = $captcha->generate($keyId);
+
+        // Log::debug('CAPTCHA IMAGE GENERATED', [
+        //     'key_id' => $keyId,
+        //     'image_size' => strlen($image),
+        // ]);
 
         return response($image, 200, [
             'Content-Type' => 'image/png',
@@ -64,8 +139,33 @@ class AuthController extends Controller
             ]);
         }
 
-        // Step 1: Verify CAPTCHA
-        if (! $captcha->verify($request->input('captcha'))) {
+        // // Step 1: Verify CAPTCHA
+        // if (! $captcha->verify($request->input('captcha'))) {
+
+        // Step 1: Consume RSA private key before CAPTCHA verification.
+        // $privateKey = $request->session()->pull('login_private_key');
+
+        $loginKeys = $request->session()->get('login_private_keys', []);
+
+        $keyData = $loginKeys[$request->input('key_id')] ?? null;
+
+        // Consume this tab's key immediately.
+        unset($loginKeys[$request->input('key_id')]);
+
+        $request->session()->put('login_private_keys', $loginKeys);
+
+        $privateKey = null;
+
+        if (
+            is_array($keyData)
+            && isset($keyData['private_key'], $keyData['expires_at'])
+            && $keyData['expires_at'] >= time()
+        ) {
+            $privateKey = $keyData['private_key'];
+        }
+
+        // Step 2: Verify CAPTCHA.
+        if (! $captcha->verify($request->input('captcha'), $request->input('key_id'))) {
 
             $this->writeLoginLog(
                 $request,
@@ -82,7 +182,7 @@ class AuthController extends Controller
         }
 
         // Step 2: Retrieve and consume RSA private key
-        $privateKey = $request->session()->pull('login_private_key');
+        // $privateKey = $request->session()->pull('login_private_key');
 
         if (! is_string($privateKey) || $privateKey === '') {
 

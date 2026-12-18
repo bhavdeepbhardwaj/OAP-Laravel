@@ -1,90 +1,91 @@
+import forge from "node-forge";
 
-import forge from 'node-forge';
-
-document.addEventListener('DOMContentLoaded', () => {
-
-    /**
-     * Reusable RSA password encryption.
-     */
+document.addEventListener("DOMContentLoaded", () => {
     function encryptPasswordFields(form, fieldIds) {
+        const publicKeyInput = form.querySelector("#public-key");
 
-        const publicKeyInput = document.getElementById('public-key');
-
-        if (!publicKeyInput || !publicKeyInput.value) {
-            throw new Error('Encryption public key is missing.');
+        if (!publicKeyInput?.value) {
+            throw new Error("Encryption public key is missing.");
         }
 
-        const publicKey = forge.pki.publicKeyFromPem(
-            publicKeyInput.value
-        );
+        const publicKey = forge.pki.publicKeyFromPem(publicKeyInput.value);
 
-        fieldIds.forEach((fieldId) => {
+        const encryptedFields = [];
 
-            const input = document.getElementById(fieldId);
+        try {
+            fieldIds.forEach((fieldId) => {
+                const input = form.querySelector(`#${fieldId}`);
 
-            if (!input || !input.value) {
-                throw new Error('A required password field is missing.');
-            }
+                if (!input || !input.value) {
+                    throw new Error("Required password field is missing.");
+                }
 
-            const encryptedPassword = publicKey.encrypt(
-                input.value,
-                'RSAES-PKCS1-V1_5'
-            );
+                const plainPassword = input.value;
 
-            input.value = forge.util.encode64(encryptedPassword);
-        });
+                const encryptedPassword = publicKey.encrypt(
+                    plainPassword,
+                    "RSAES-PKCS1-V1_5",
+                );
+
+                const encodedPassword = forge.util.encode64(encryptedPassword);
+
+                encryptedFields.push({
+                    input,
+                    plainPassword,
+                });
+
+                input.value = encodedPassword;
+            });
+        } catch (error) {
+            // Restore original values if encryption fails.
+            encryptedFields.forEach(({ input, plainPassword }) => {
+                input.value = plainPassword;
+            });
+
+            throw error;
+        }
     }
 
-    /**
-     * Login form encryption.
-     */
-    const loginForm = document.getElementById('login-form');
+    function attachEncryption(formId, fieldIds, message) {
+        const form = document.getElementById(formId);
 
-    if (loginForm) {
+        if (!form) return;
 
-        loginForm.addEventListener('submit', (event) => {
+        let submitting = false;
+
+        form.addEventListener("submit", (event) => {
+            if (submitting) {
+                event.preventDefault();
+                return;
+            }
 
             try {
-                encryptPasswordFields(loginForm, [
-                    'password'
-                ]);
+                encryptPasswordFields(form, fieldIds);
 
+                submitting = true;
+
+                const submitButtons = form.querySelectorAll(
+                    'button[type="submit"], input[type="submit"]',
+                );
+
+                submitButtons.forEach((button) => {
+                    button.disabled = true;
+                });
             } catch (error) {
-
                 event.preventDefault();
 
-                console.error('Login encryption failed.');
-                alert('Unable to encrypt password. Please refresh the page.');
+                console.error(message, error);
+
+                alert("Unable to encrypt password. Please refresh the page.");
             }
         });
     }
 
-    /**
-     * Password change form encryption.
-     */
-    const passwordChangeForm = document.getElementById(
-        'password-change-form'
+    attachEncryption("login-form", ["password"], "Login encryption failed.");
+
+    attachEncryption(
+        "password-change-form",
+        ["current-password", "new-password", "new-password-confirmation"],
+        "Password change encryption failed.",
     );
-
-    if (passwordChangeForm) {
-
-        passwordChangeForm.addEventListener('submit', (event) => {
-
-            try {
-                encryptPasswordFields(passwordChangeForm, [
-                    'current-password',
-                    'new-password',
-                    'new-password-confirmation'
-                ]);
-
-            } catch (error) {
-
-                event.preventDefault();
-
-                console.error('Password change encryption failed.');
-                alert('Unable to encrypt passwords. Please refresh the page.');
-            }
-        });
-    }
-
 });

@@ -63,6 +63,11 @@
             id="public-key"
             value="{{ $publicKey }}">
 
+        <input
+            type="hidden"
+            name="key_id"
+            value="{{ $keyId }}">
+
         <div>
             <label for="current-password">Current Password</label>
             <input

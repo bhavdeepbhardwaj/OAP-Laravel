@@ -15,6 +15,7 @@ use Illuminate\Validation\ValidationException;
 use Illuminate\View\View;
 use Throwable;
 
+
 class PasswordResetController extends Controller
 {
     /**
@@ -65,10 +66,97 @@ class PasswordResetController extends Controller
     /**
      * Reset account password.
      */
+    // public function resetPassword(
+    //     Request $request,
+    //     PasswordHashService $passwordHashService
+    // ) {
+    //     $request->validate([
+    //         'token' => ['required', 'string'],
+    //         'email' => ['required', 'email', 'max:255'],
+    //         'password' => [
+    //             'required',
+    //             'string',
+    //             'confirmed',
+    //             'min:8',
+    //             'max:16',
+    //             'regex:/^(?=.*[a-z])(?=.*[A-Z])(?=.*\d)(?=.*[^A-Za-z0-9]).{8,16}$/',
+    //         ],
+    //     ]);
+
+    //     $status = Password::reset(
+    //         $request->only('email', 'password', 'password_confirmation', 'token'),
+    //         function (User $user, string $password) use ($passwordHashService) {
+
+    //             DB::transaction(function () use (
+    //                 $user,
+    //                 $password,
+    //                 $passwordHashService
+    //             ) {
+    //                 // Lock user to prevent concurrent password resets.
+    //                 $lockedUser = User::whereKey($user->id)
+    //                     ->lockForUpdate()
+    //                     ->firstOrFail();
+
+    //                 // Check last 3 password hashes.
+    //                 $history = UsersPasswordHistory::where(
+    //                     'user_id',
+    //                     $lockedUser->id
+    //                 )
+    //                     ->orderByDesc('id')
+    //                     ->limit(3)
+    //                     ->get();
+
+    //                 if ($passwordHashService->matchesHistory(
+    //                     $password,
+    //                     $history
+    //                 )) {
+    //                     throw ValidationException::withMessages([
+    //                         'password' => 'You cannot reuse any of your last 3 passwords.',
+    //                     ]);
+    //                 }
+
+    //                 $newHash = $passwordHashService->hash($password);
+
+    //                 $lockedUser->forceFill([
+    //                     'password' => $newHash,
+    //                     'password_status' => 'Changed',
+    //                     'force_password_change' => false,
+    //                     'password_reset_on' => now(),
+    //                     'remember_token' => Str::random(60),
+    //                 ])->save();
+
+    //                 // Revoke all existing authenticated sessions for this user.
+    //                 DB::table('sessions')
+    //                     ->where('user_id', $lockedUser->id)
+    //                     ->delete();
+
+    //                 UsersPasswordHistory::create([
+    //                     'user_id' => $lockedUser->id,
+    //                     'password' => $newHash,
+    //                 ]);
+    //             });
+    //         }
+    //     );
+
+    //     if ($status === Password::PASSWORD_RESET) {
+    //         return redirect()
+    //             ->route('login')
+    //             ->with('success', 'Your password has been reset successfully. Please login with your new password.');
+    //     }
+
+    //     return back()
+    //         ->withInput($request->only('email'))
+    //         ->withErrors([
+    //             'email' => __($status),
+    //         ]);
+    // }
+
+
     public function resetPassword(
         Request $request,
         PasswordHashService $passwordHashService
     ) {
+
         $request->validate([
             'token' => ['required', 'string'],
             'email' => ['required', 'email', 'max:255'],
@@ -82,65 +170,107 @@ class PasswordResetController extends Controller
             ],
         ]);
 
-        $status = Password::reset(
-            $request->only('email', 'password', 'password_confirmation', 'token'),
-            function (User $user, string $password) use ($passwordHashService) {
+        $broker = Password::broker('users');
+        $tokenRepository = $broker->getRepository();
 
-                DB::transaction(function () use (
-                    $user,
-                    $password,
-                    $passwordHashService
-                ) {
-                    // Lock user to prevent concurrent password resets.
-                    $lockedUser = User::whereKey($user->id)
-                        ->lockForUpdate()
-                        ->firstOrFail();
+        $connection = $tokenRepository->getConnection();
 
-                    // Check last 3 password hashes.
-                    $history = UsersPasswordHistory::where(
-                        'user_id',
-                        $lockedUser->id
-                    )
-                        ->orderByDesc('id')
-                        ->limit(3)
-                        ->get();
+        $tokenTable = config('auth.passwords.users.table');
 
-                    if ($passwordHashService->matchesHistory(
-                        $password,
-                        $history
-                    )) {
-                        throw ValidationException::withMessages([
-                            'password' => 'You cannot reuse any of your last 3 passwords.',
-                        ]);
-                    }
+        $status = $connection->transaction(function () use (
+            $request,
+            $broker,
+            $tokenRepository,
+            $connection,
+            $tokenTable,
+            $passwordHashService
+        ) {
+            // Retrieve the account using Laravel's configured user provider.
+            $user = $broker->getUser([
+                'email' => $request->input('email'),
+            ]);
 
-                    $newHash = $passwordHashService->hash($password);
-
-                    $lockedUser->forceFill([
-                        'password' => $newHash,
-                        'password_status' => 'Changed',
-                        'force_password_change' => false,
-                        'password_reset_on' => now(),
-                        'remember_token' => Str::random(60),
-                    ])->save();
-
-                    // Revoke all existing authenticated sessions for this user.
-                    DB::table('sessions')
-                        ->where('user_id', $lockedUser->id)
-                        ->delete();
-
-                    UsersPasswordHistory::create([
-                        'user_id' => $lockedUser->id,
-                        'password' => $newHash,
-                    ]);
-                });
+            if (!$user instanceof User) {
+                return Password::INVALID_USER;
             }
-        );
+
+            // Lock the reset-token row first.
+            // A concurrent request using the same token must wait here.
+            $tokenRecord = $connection->table($tokenTable)
+                ->where('email', $user->getEmailForPasswordReset())
+                ->lockForUpdate()
+                ->first();
+
+            if (!$tokenRecord || !$tokenRepository->exists(
+                $user,
+                $request->input('token')
+            )) {
+                return Password::INVALID_TOKEN;
+            }
+
+            // Lock the user record after acquiring the token lock.
+            $lockedUser = User::whereKey($user->id)
+                ->lockForUpdate()
+                ->first();
+
+            if (!$lockedUser) {
+                return Password::INVALID_USER;
+            }
+
+            // Check the last 3 password hashes.
+            $history = UsersPasswordHistory::where(
+                'user_id',
+                $lockedUser->id
+            )
+                ->orderByDesc('id')
+                ->limit(3)
+                ->get();
+
+            if ($passwordHashService->matchesHistory(
+                $request->input('password'),
+                $history
+            )) {
+                throw ValidationException::withMessages([
+                    'password' => 'You cannot reuse any of your last 3 passwords.',
+                ]);
+            }
+
+            $newHash = $passwordHashService->hash(
+                $request->input('password')
+            );
+
+            $lockedUser->forceFill([
+                'password' => $newHash,
+                'password_status' => 'Changed',
+                'force_password_change' => false,
+                'password_reset_on' => now(),
+                'remember_token' => Str::random(60),
+            ])->save();
+
+            // Revoke all existing authenticated sessions.
+            $connection->table('sessions')
+                ->where('user_id', $lockedUser->id)
+                ->delete();
+
+            // Save password history.
+            UsersPasswordHistory::create([
+                'user_id' => $lockedUser->id,
+                'password' => $newHash,
+            ]);
+
+            // Delete the token INSIDE the same transaction.
+            $tokenRepository->delete($lockedUser);
+
+            return Password::PASSWORD_RESET;
+        });
 
         if ($status === Password::PASSWORD_RESET) {
             return redirect()
                 ->route('login')
-                ->with('success', 'Your password has been reset successfully. Please login with your new password.');
+                ->with(
+                    'success',
+                    'Your password has been reset successfully. Please login with your new password.'
+                );
         }
 
         return back()

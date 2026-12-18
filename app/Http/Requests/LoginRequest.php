@@ -23,6 +23,11 @@ class LoginRequest extends FormRequest
     public function rules(): array
     {
         return [
+            'key_id' => [
+                'required',
+                // 'string',
+                'uuid',
+            ],
             'username' => [
                 'required',
                 'string',
@@ -41,6 +46,7 @@ class LoginRequest extends FormRequest
                 'string',
                 'size:6',
                 'regex:/^[A-Za-z0-9]+$/',
+                // 'regex:/^[ABCDEFGHJKLMNPQRSTUVWXYZ23456789]{6}$/i',
             ],
         ];
     }
@@ -48,6 +54,8 @@ class LoginRequest extends FormRequest
     public function messages(): array
     {
         return [
+            'key_id.required' => 'Login session identifier is missing. Please refresh the page.',
+            'key_id.uuid' => 'Invalid login session. Please refresh the page.',
             'username.required' => 'Username is required.',
             'password.required' => 'Password is required.',
             'password.regex' => 'Invalid encrypted password format.',
