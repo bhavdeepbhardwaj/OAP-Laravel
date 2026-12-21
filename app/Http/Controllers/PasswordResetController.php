@@ -41,7 +41,7 @@ class PasswordResetController extends Controller
             ]);
         } catch (Throwable $e) {
             Log::error('Password reset email delivery failed.', [
-                'error' => $e->getMessage(),
+                'exception' => get_class($e),
             ]);
         }
 

@@ -2,23 +2,22 @@
 
 namespace Tests\Feature;
 
-use App\Models\Aro;
-use App\Services\AroService;
-use Illuminate\Database\Schema\Blueprint;
-use Illuminate\Support\Facades\DB;
-use Illuminate\Support\Facades\Schema;
-use RuntimeException;
-use Tests\TestCase;
+use App\Mail\PasswordResetMail;
 use App\Mail\RegistrationSetupMail;
-use Illuminate\Support\Facades\Mail;
+use App\Models\Aro;
 use App\Models\User;
+use App\Services\AroService;
 use App\Services\CaptchaService;
 use App\Services\PasswordHashService;
 use App\Services\RsaEncryptionService;
-use Illuminate\Support\Facades\Auth;
-use App\Mail\PasswordResetMail;
+use Illuminate\Database\QueryException;
+use Illuminate\Database\Schema\Blueprint;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Mail;
+use Illuminate\Support\Facades\Schema;
 use Illuminate\Support\Str;
-
+use RuntimeException;
+use Tests\TestCase;
 
 class RegistrationTransactionTest extends TestCase
 {
@@ -234,7 +233,6 @@ class RegistrationTransactionTest extends TestCase
         $this->assertDatabaseCount('users', 0);
     }
 
-
     public function test_user_and_aro_are_rolled_back_when_information_user_creation_fails(): void
     {
         // Prepare valid master data.
@@ -316,7 +314,7 @@ class RegistrationTransactionTest extends TestCase
 
         try {
             $this->post(route('register.store'), $payload);
-        } catch (\Illuminate\Database\QueryException $e) {
+        } catch (QueryException $e) {
             $exception = $e;
         }
 
@@ -344,7 +342,6 @@ class RegistrationTransactionTest extends TestCase
 
         $this->assertDatabaseCount('information_users', 0);
     }
-
 
     public function test_successful_registration_creates_user_profile_aro_and_setup_token(): void
     {
@@ -448,7 +445,6 @@ class RegistrationTransactionTest extends TestCase
             'user_id' => $userId,
         ]);
 
-
         // Verify setup email and retrieve its actual setup URL.
         $setupUrl = null;
 
@@ -479,7 +475,6 @@ class RegistrationTransactionTest extends TestCase
         $this->get($setupUrl)
             ->assertOk()
             ->assertViewIs('auth.registration-password-setup');
-
 
         // Submit a valid new password.
         $password = 'Oap@Secure2026';
@@ -533,7 +528,6 @@ class RegistrationTransactionTest extends TestCase
         $this->assertDatabaseCount('users_password_histories', 1);
     }
 
-
     public function test_expired_registration_token_cannot_set_password(): void
     {
         $plainToken = bin2hex(random_bytes(32));
@@ -548,7 +542,7 @@ class RegistrationTransactionTest extends TestCase
         ]);
 
         // Attempt password setup using expired token.
-        $response = $this->from('/registration/setup/' . $plainToken)
+        $response = $this->from('/registration/setup/'.$plainToken)
             ->post(
                 route('registration.password.store', [
                     'token' => $plainToken,
@@ -560,7 +554,7 @@ class RegistrationTransactionTest extends TestCase
             );
 
         // Password setup must be rejected.
-        $response->assertRedirect('/registration/setup/' . $plainToken);
+        $response->assertRedirect('/registration/setup/'.$plainToken);
         $response->assertSessionHasErrors('new_password');
 
         // Expired token must not be consumed or modified.
@@ -572,7 +566,6 @@ class RegistrationTransactionTest extends TestCase
         // No password history should be created.
         $this->assertDatabaseCount('users_password_histories', 0);
     }
-
 
     public function test_registration_token_cannot_be_reused_after_password_setup(): void
     {
@@ -623,7 +616,7 @@ class RegistrationTransactionTest extends TestCase
         ]);
 
         // Second submission using the same token must fail.
-        $secondResponse = $this->from('/registration/setup/' . $plainToken)
+        $secondResponse = $this->from('/registration/setup/'.$plainToken)
             ->post(
                 route('registration.password.store', ['token' => $plainToken]),
                 [
@@ -632,7 +625,7 @@ class RegistrationTransactionTest extends TestCase
                 ]
             );
 
-        $secondResponse->assertRedirect('/registration/setup/' . $plainToken);
+        $secondResponse->assertRedirect('/registration/setup/'.$plainToken);
         $secondResponse->assertSessionHasErrors('new_password');
 
         // Original password must remain unchanged.
@@ -647,7 +640,6 @@ class RegistrationTransactionTest extends TestCase
         // Only first password history entry should exist.
         $this->assertDatabaseCount('users_password_histories', 1);
     }
-
 
     public function test_weak_password_is_rejected_during_registration_password_setup(): void
     {
@@ -680,7 +672,7 @@ class RegistrationTransactionTest extends TestCase
         ]);
 
         // Weak password: missing uppercase, digit and special character.
-        $response = $this->from('/registration/setup/' . $plainToken)
+        $response = $this->from('/registration/setup/'.$plainToken)
             ->post(
                 route('registration.password.store', ['token' => $plainToken]),
                 [
@@ -689,7 +681,7 @@ class RegistrationTransactionTest extends TestCase
                 ]
             );
 
-        $response->assertRedirect('/registration/setup/' . $plainToken);
+        $response->assertRedirect('/registration/setup/'.$plainToken);
         $response->assertSessionHasErrors('new_password');
 
         // Original account password must remain unchanged.
@@ -709,7 +701,6 @@ class RegistrationTransactionTest extends TestCase
 
         $this->assertDatabaseCount('users_password_histories', 0);
     }
-
 
     public function test_password_confirmation_mismatch_is_rejected(): void
     {
@@ -740,7 +731,7 @@ class RegistrationTransactionTest extends TestCase
             'updated_at' => now(),
         ]);
 
-        $response = $this->from('/registration/setup/' . $plainToken)
+        $response = $this->from('/registration/setup/'.$plainToken)
             ->post(
                 route('registration.password.store', ['token' => $plainToken]),
                 [
@@ -749,7 +740,7 @@ class RegistrationTransactionTest extends TestCase
                 ]
             );
 
-        $response->assertRedirect('/registration/setup/' . $plainToken);
+        $response->assertRedirect('/registration/setup/'.$plainToken);
         $response->assertSessionHasErrors('new_password');
 
         // Original password remains unchanged.
@@ -769,7 +760,6 @@ class RegistrationTransactionTest extends TestCase
 
         $this->assertDatabaseCount('users_password_histories', 0);
     }
-
 
     public function test_previous_password_cannot_be_reused(): void
     {
@@ -802,7 +792,7 @@ class RegistrationTransactionTest extends TestCase
 
         // Store previous password using configured Argon2id hasher.
         $previousPasswordHash = app(
-            \App\Services\PasswordHashService::class
+            PasswordHashService::class
         )->hash('Oap@Secure2026');
 
         DB::table('users_password_histories')->insert([
@@ -812,7 +802,7 @@ class RegistrationTransactionTest extends TestCase
         ]);
 
         // Try to reuse the previous password.
-        $response = $this->from('/registration/setup/' . $plainToken)
+        $response = $this->from('/registration/setup/'.$plainToken)
             ->post(
                 route('registration.password.store', ['token' => $plainToken]),
                 [
@@ -821,7 +811,7 @@ class RegistrationTransactionTest extends TestCase
                 ]
             );
 
-        $response->assertRedirect('/registration/setup/' . $plainToken);
+        $response->assertRedirect('/registration/setup/'.$plainToken);
         $response->assertSessionHasErrors('new_password');
 
         // Existing account password remains unchanged.
@@ -842,7 +832,6 @@ class RegistrationTransactionTest extends TestCase
         // No additional history record should be created.
         $this->assertDatabaseCount('users_password_histories', 1);
     }
-
 
     public function test_user_can_login_successfully_using_rsa_encrypted_password(): void
     {
@@ -904,7 +893,7 @@ class RegistrationTransactionTest extends TestCase
         //     'captcha' => 'ABC234',
         // ]);
 
-        $keyId = (string) \Illuminate\Support\Str::uuid();
+        $keyId = (string) Str::uuid();
 
         $response = $this->withSession([
             'login_private_keys' => [
@@ -945,7 +934,6 @@ class RegistrationTransactionTest extends TestCase
         // Verify login log ID is stored in session.
         $response->assertSessionHas('auth_login_log_id', $loginLog->id);
     }
-
 
     public function test_login_fails_with_incorrect_password_and_records_failed_attempt(): void
     {
@@ -1005,7 +993,7 @@ class RegistrationTransactionTest extends TestCase
         //     'captcha' => 'ABC234',
         // ]);
 
-        $keyId = (string) \Illuminate\Support\Str::uuid();
+        $keyId = (string) Str::uuid();
 
         $response = $this->withSession([
             'login_private_keys' => [
@@ -1038,7 +1026,6 @@ class RegistrationTransactionTest extends TestCase
 
         $this->assertDatabaseCount('login_logs', 1);
     }
-
 
     public function test_login_fails_with_invalid_captcha_and_records_failed_attempt(): void
     {
@@ -1074,7 +1061,7 @@ class RegistrationTransactionTest extends TestCase
         //     'captcha' => 'WRONG1',
         // ]);
 
-        $keyId = (string) \Illuminate\Support\Str::uuid();
+        $keyId = (string) Str::uuid();
 
         $response = $this->withSession([
             'login_private_keys' => [
@@ -1155,7 +1142,7 @@ class RegistrationTransactionTest extends TestCase
             //     'captcha' => 'ABC234',
             // ]);
 
-            $keyId = (string) \Illuminate\Support\Str::uuid();
+            $keyId = (string) Str::uuid();
 
             $response = $this->withSession([
                 'login_private_keys' => [
@@ -1185,7 +1172,7 @@ class RegistrationTransactionTest extends TestCase
         // ]);
 
         // Sixth attempt must be blocked before CAPTCHA verification.
-        $keyId = (string) \Illuminate\Support\Str::uuid();
+        $keyId = (string) Str::uuid();
 
         $response = $this->withSession([
             // No RSA private key: rate limiter should block first.
@@ -1284,7 +1271,6 @@ class RegistrationTransactionTest extends TestCase
         $this->assertNotNull($logoutLog->logout_at);
     }
 
-
     public function test_authenticated_user_can_change_password_using_rsa_encryption(): void
     {
         $currentPassword = 'Oap@Secure2026';
@@ -1373,7 +1359,6 @@ class RegistrationTransactionTest extends TestCase
         $this->assertDatabaseCount('users_password_histories', 1);
     }
 
-
     public function test_password_change_rejects_incorrect_current_password(): void
     {
         $currentPassword = 'Oap@Secure2026';
@@ -1451,7 +1436,6 @@ class RegistrationTransactionTest extends TestCase
 
         $this->assertDatabaseCount('users_password_histories', 0);
     }
-
 
     public function test_password_change_rejects_previous_password_reuse(): void
     {
@@ -1535,7 +1519,6 @@ class RegistrationTransactionTest extends TestCase
 
         $this->assertDatabaseCount('users_password_histories', 1);
     }
-
 
     public function test_password_change_rejects_expired_rsa_session(): void
     {
@@ -1763,7 +1746,7 @@ class RegistrationTransactionTest extends TestCase
         //     'captcha' => 'ABC234',
         // ]);
 
-        $keyId = (string) \Illuminate\Support\Str::uuid();
+        $keyId = (string) Str::uuid();
 
         $response = $this->withSession([
             'login_private_keys' => [
@@ -1800,7 +1783,6 @@ class RegistrationTransactionTest extends TestCase
         ]);
     }
 
-
     public function test_legacy_sha1_password_is_migrated_to_argon2id_after_login(): void
     {
         $plainPassword = 'Legacy@Secure2026';
@@ -1810,7 +1792,7 @@ class RegistrationTransactionTest extends TestCase
         config(['legacy_auth.security_salt' => $salt]);
 
         // Generate legacy CakePHP SHA-1 password hash.
-        $legacyHash = sha1($salt . md5($plainPassword));
+        $legacyHash = sha1($salt.md5($plainPassword));
 
         $userId = DB::table('users')->insertGetId([
             'username' => 'legacyuser',
@@ -1863,7 +1845,7 @@ class RegistrationTransactionTest extends TestCase
         //     'captcha' => 'ABC234',
         // ]);
 
-        $keyId = (string) \Illuminate\Support\Str::uuid();
+        $keyId = (string) Str::uuid();
 
         $response = $this->withSession([
             'login_private_keys' => [
@@ -1911,7 +1893,6 @@ class RegistrationTransactionTest extends TestCase
         ]);
     }
 
-
     public function test_login_rejects_invalid_rsa_encrypted_password(): void
     {
         $this->mock(CaptchaService::class, function ($mock) {
@@ -1933,7 +1914,7 @@ class RegistrationTransactionTest extends TestCase
         //     'captcha' => 'ABC234',
         // ]);
 
-        $keyId = (string) \Illuminate\Support\Str::uuid();
+        $keyId = (string) Str::uuid();
 
         $response = $this->withSession([
             'login_private_keys' => [
@@ -1964,7 +1945,6 @@ class RegistrationTransactionTest extends TestCase
         $this->assertDatabaseCount('login_logs', 1);
     }
 
-
     public function test_login_rejects_missing_rsa_private_key_from_session(): void
     {
         $this->mock(CaptchaService::class, function ($mock) {
@@ -1981,7 +1961,7 @@ class RegistrationTransactionTest extends TestCase
         //     'captcha' => 'ABC234',
         // ]);
 
-        $keyId = (string) \Illuminate\Support\Str::uuid();
+        $keyId = (string) Str::uuid();
 
         $response = $this->post(route('login.authenticate'), [
             'username' => 'missingkeyuser',
@@ -1998,7 +1978,6 @@ class RegistrationTransactionTest extends TestCase
         // Controller should reject before creating login audit entry.
         $this->assertDatabaseCount('login_logs', 0);
     }
-
 
     // public function test_login_captcha_is_rejected_after_expiry(): void
     // {
@@ -2018,7 +1997,7 @@ class RegistrationTransactionTest extends TestCase
 
     public function test_login_captcha_is_rejected_after_expiry(): void
     {
-        $keyId = (string) \Illuminate\Support\Str::uuid();
+        $keyId = (string) Str::uuid();
 
         $this->withSession([
             'login_captchas' => [
@@ -2059,7 +2038,7 @@ class RegistrationTransactionTest extends TestCase
 
     public function test_login_captcha_cannot_be_reused(): void
     {
-        $keyId = (string) \Illuminate\Support\Str::uuid();
+        $keyId = (string) Str::uuid();
 
         $this->withSession([
             'login_captchas' => [
@@ -2150,6 +2129,7 @@ class RegistrationTransactionTest extends TestCase
 
         Mail::assertSent(PasswordResetMail::class, function ($mail) use (&$resetUrl) {
             $resetUrl = $mail->resetUrl;
+
             return true;
         });
 
@@ -2418,5 +2398,94 @@ class RegistrationTransactionTest extends TestCase
                 $user->password
             )
         );
+    }
+
+    public function test_login_rejects_sql_injection_username_payload(): void
+    {
+        $payloads = [
+            "' OR '1'='1",
+            "admin'--",
+            "' UNION SELECT NULL--",
+        ];
+
+        foreach ($payloads as $index => $username) {
+
+            $keyId = (string) Str::uuid();
+
+            $rsa = app(RsaEncryptionService::class);
+            $keys = $rsa->generateKeyPair();
+
+            $this->mock(CaptchaService::class, function ($mock) {
+                $mock->shouldReceive('verify')
+                    ->once()
+                    ->with('ABC234', \Mockery::type('string'))
+                    ->andReturn(true);
+            });
+
+            $response = $this->withSession([
+                'login_private_keys' => [
+                    $keyId => [
+                        'private_key' => $keys['private_key'],
+                        'expires_at' => time() + 300,
+                    ],
+                ],
+            ])->post(route('login.authenticate'), [
+                'username' => $username,
+                'password' => base64_encode('invalid-ciphertext'),
+                'captcha' => 'ABC234',
+                'key_id' => $keyId,
+            ]);
+
+            $response->assertRedirect();
+            $response->assertSessionHasErrors('username');
+
+            $this->assertGuest();
+        }
+
+        $this->assertDatabaseCount('login_logs', count($payloads));
+
+        $this->assertDatabaseMissing('users', [
+            'username' => "' OR '1'='1",
+        ]);
+    }
+
+    public function test_registration_rejects_sql_injection_username_payload(): void
+    {
+        $payloads = [
+            "admin'--",
+            'user;DROP',
+            'abc OR 1=1',
+        ];
+
+        foreach ($payloads as $username) {
+            $response = $this->post(route('register.store'), [
+                'u_name_title' => 'Mr.',
+                'f_name' => 'Test',
+                'm_name' => '',
+                'l_name' => 'User',
+                'username' => $username,
+                'email' => 'test@example.com',
+                'mobile_number' => '9876543210',
+                'organization_id' => 1,
+                'other_orgn_name' => '',
+                'uf_f_name' => 'Father',
+                'uf_m_name' => '',
+                'uf_l_name' => 'Test',
+                'um_f_name' => 'Mother',
+                'um_m_name' => '',
+                'um_l_name' => 'Test',
+                'gender' => 'Male',
+                'community' => 'General',
+                'd_o_b' => '01-01-1990',
+                's_o_b' => 1,
+                'p_o_b' => 'Delhi',
+                'nationality_id' => 1,
+                'captcha' => 'ABC234',
+            ]);
+
+            $response->assertSessionHasErrors('username');
+        }
+
+        $this->assertDatabaseCount('users', 0);
     }
 }

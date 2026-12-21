@@ -2,29 +2,29 @@
 
 namespace App\Http\Controllers;
 
-use App\Models\Organization;
-use App\Models\State;
-use App\Models\Nationality;
-use App\Services\CaptchaService;
-use Illuminate\View\View;
-use Illuminate\Http\Response;
 use App\Http\Requests\RegistrationRequest;
 use App\Mail\RegistrationSetupMail;
 use App\Models\InformationUser;
+use App\Models\Nationality;
+use App\Models\Organization;
 use App\Models\RegistrationSetupToken;
+use App\Models\State;
 use App\Models\User;
 use App\Models\UserGroup;
+use App\Models\UsersPasswordHistory;
+use App\Services\AroService;
+use App\Services\CaptchaService;
+use App\Services\PasswordHashService;
 use Carbon\Carbon;
+use Illuminate\Http\Request;
+use Illuminate\Http\Response;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Mail;
 use Illuminate\Support\Str;
-use Throwable;
-use App\Models\UsersPasswordHistory;
-use App\Services\PasswordHashService;
-use Illuminate\Http\Request;
 use Illuminate\Validation\ValidationException;
-use App\Services\AroService;
+use Illuminate\View\View;
+use Throwable;
 
 class RegistrationController extends Controller
 {
@@ -184,7 +184,7 @@ class RegistrationController extends Controller
 
             Mail::to($user->email)->send(
                 new RegistrationSetupMail(
-                    trim($user->f_name . ' ' . $user->l_name),
+                    trim($user->f_name.' '.$user->l_name),
                     $setupUrl
                 )
             );
@@ -198,7 +198,7 @@ class RegistrationController extends Controller
         } catch (Throwable $e) {
             Log::error('Registration setup email failed.', [
                 'user_id' => $user->id,
-                'error' => $e->getMessage(),
+                'exception' => get_class($e),
             ]);
 
             return redirect()
@@ -209,7 +209,6 @@ class RegistrationController extends Controller
                 );
         }
     }
-
 
     /**
      * Display password setup page after validating registration token.
